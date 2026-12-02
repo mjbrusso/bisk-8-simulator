@@ -1,11 +1,174 @@
-.memorytable tbody {
-  max-height: calc(100vh - 118px);
+.memoryScroll {
+  height: calc(100vh - 118px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-padding-block: 0;
 }
 
+.memorytable {
+  border-collapse: separate;
+  border-spacing: 0;
+  --memory-caption-height: 24px;
+}
 
-.memorytable th:nth-child(1),
-.memorytable td:nth-child(1) {
+.memorytable caption {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+  height: var(--memory-caption-height);
+  box-sizing: border-box;
+}
+
+.memorytable thead {
+  display: table-header-group;
+  width: 100%;
+}
+
+.memorytable tbody {
+  display: table-row-group;
+  width: 100%;
+  overflow: visible;
+}
+
+.memorytable tr {
+  display: table-row;
+  width: 100%;
+}
+
+.memorytable th,
+.memorytable td {
+  border-bottom: 1px solid var(--line);
+}
+
+.memorytable thead tr {
+  border-top: 1px solid var(--line);
+}
+
+.memorytable th {
+  position: sticky;
+  top: var(--memory-caption-height);
+  z-index: 5;
+  background-color: var(--table-heading);
+}
+
+.menuColumn {
+  width: 34px;
+}
+
+.memorytable th:nth-child(2),
+.memorytable td:nth-child(2) {
   width: 5ch;
+}
+
+.memorytable td:nth-child(2) {
+  font-weight: 700;
+}
+
+.memorytable td:nth-child(3) input {
+  width: 9ch;
+}
+
+.memorytable td:nth-child(4) input {
+  width: 3ch;
+}
+
+.menuCell {
+  width: 34px;
+  padding: 0 !important;
+}
+
+.rowMenuButton {
+  width: 32px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--button-icon);
+  cursor: pointer;
+  opacity: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.memorytable tr:hover .rowMenuButton,
+.memorytable tr:focus-within .rowMenuButton,
+.rowMenuButton:focus,
+.frozenFirst .rowMenuButton {
+  opacity: 1;
+}
+
+.ms {
+  font-family: "Material Symbols Outlined";
+  font-size: 20px;
+  line-height: 1;
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
+  flex: none;
+  font-feature-settings: "liga";
+  display: inline-block;
+}
+
+.rowMenu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 220px;
+  padding: 4px;
+  border: 1px solid var(--toolbar-border);
+  border-radius: 6px;
+  background: var(--header-bg);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.rowMenu button {
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  text-align: left;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.rowMenu button:not(:disabled):hover,
+.rowMenu button:not(:disabled):focus-visible {
+  background: var(--button-hover);
+  outline: none;
+}
+
+.rowMenu button:disabled {
+  color: var(--button-icon);
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.frozen td {
+  position: sticky;
+  z-index: 3;
+  background: var(--memory-frozen-bg, #e7ece8) !important;
+}
+
+:global(#app[data-theme="dark"]) .frozen td {
+  background: #19222d !important;
+}
+
+.frozenFirst td {
+  border-top: 2px solid var(--memory-frozen-line, #b58a45);
+  box-shadow: 0 -4px 6px -4px rgba(0, 0, 0, 0.35);
+}
+
+.frozenFirst .rowMenuButton {
+  opacity: 1;
+  color: var(--heading-accent);
 }
 
 .currentRow {
@@ -13,10 +176,7 @@
   box-shadow: inset 0 0 0 2px rgba(224, 197, 92, 0.9);
 }
 
-.memorytable td:nth-child(2) input {
-  width: 9ch;
-}
-
-.memorytable td:nth-child(3) input{
-  width: 3ch;
+.frozen.currentRow td {
+  background-color: var(--memory-current-row) !important;
+  box-shadow: inset 0 0 0 2px rgba(224, 197, 92, 0.9);
 }

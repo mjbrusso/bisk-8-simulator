@@ -1,3 +1,6 @@
+export const MEMORY_WORD_BITS = 8;
+export const MEMORY_WORD_MASK = (1 << MEMORY_WORD_BITS) - 1;
+
 class Memory {
   data: number[];
 
