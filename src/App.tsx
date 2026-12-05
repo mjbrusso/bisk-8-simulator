@@ -1,6 +1,6 @@
 import Header from "./components/Header/Header";
 import Memory from "./pages/Memory";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import RegisterFile from "./models/registerFile";
 import InstructionSet from "./models/instructionSet";
 import { searchAddress, searchInstruction } from "./services/operations";
@@ -19,6 +19,8 @@ enum Phase {
   executeInstruction,
 }
 
+type ExecutionStatus = "idle" | "running" | "pausing" | "paused" | "halted";
+
 let phase: Phase = Phase.searchInstruction;
 let cicle: number = 0;
 let inMiddleInst: boolean = false;
@@ -27,7 +29,8 @@ let unsavedChanges: boolean = false;
 // Variáveis com uso mais frequente que renderização
 let currentMemory = new MemoryModel();
 let currentRunning = false;
-let currentClock = 1;
+let currentPauseRequested = false;
+let currentClock = 4;
 let currentIOBegin = 0xf0;
 let currentIOEnd = 0xff;
 
@@ -45,17 +48,53 @@ function App() {
   const [highlightInstructionRegister, setHighlightInstructionRegister] =
     useState(false);
   const [rtl, setRtl] = useState<string[]>([]);
-  const [running, setRunning] = useState(false);
-  const [clock, setClock] = useState(1);
+  const [executionStatus, setExecutionStatus] =
+    useState<ExecutionStatus>("idle");
+  const [clock, setClock] = useState(4);
+  const [clockMenuOpen, setClockMenuOpen] = useState(false);
   const [connected, setConnected] = useState(false);
   const [IOBegin, setIOBegin] = useState<number>(0xf0);
   const [IOEnd, setIOEnd] = useState<number>(0xff);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const clockMenuRef = useRef<HTMLDivElement>(null);
+  const initialProgramMemory = useRef<MemoryModel | null>(null);
+  const initialProgramMemoryWasModified = useRef(false);
+  const memoryEditedWhilePaused = useRef(false);
   const isa = new InstructionSet();
+  const executionIsActive =
+    executionStatus === "running" || executionStatus === "pausing";
+  const memoryEditingDisabled = executionIsActive || inMiddleInst;
+
+  useEffect(() => {
+    if (!clockMenuOpen) return;
+
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !clockMenuRef.current?.contains(event.target)
+      ) {
+        setClockMenuOpen(false);
+      }
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setClockMenuOpen(false);
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [clockMenuOpen]);
 
   function isCPUHalted(): boolean {
     if (registers.registers["Halted"].value === 1) {
-      alert("🔴 Halted!\nNão é possível executar sem reiniciar.\n\nO que você pode fazer:\n  1. Recarregar o programa atual para executar novamente.\n  2. Limpar tudo e digitar um novo programa.\n");
+      alert(
+        "🔴 Halted!\nNão é possível continuar após HLT.\n\nUse Reiniciar programa para restaurar o estado anterior à execução ou Limpar para apagar a memória."
+      );
       return true;
     }
 
@@ -63,10 +102,16 @@ function App() {
   }
 
   function runCycleByCycle() {
-    if (isCPUHalted()) {
+    if (currentRunning || isCPUHalted()) {
       return;
     }
 
+    if (!initialProgramMemory.current) {
+      initialProgramMemory.current = currentMemory.clone();
+      initialProgramMemoryWasModified.current = manualMemoryModified;
+    }
+
+    const wasPaused = executionStatus === "paused";
     setHighlightInstructionRegister(true);
     const newRegisters = registers.clone();
     const newRtl: string[] = [...rtl];
@@ -129,12 +174,25 @@ function App() {
     setRegisters(newRegisters);
     setMemory(currentMemory);
     setRtl(newRtl);
+
+    if (newRegisters.registers["Halted"].value === 1) {
+      setExecutionStatus("halted");
+    } else if (wasPaused) {
+      setExecutionStatus("paused");
+    }
   }
 
   function runInstByInst() {
-    if (isCPUHalted()) {
+    if (currentRunning || inMiddleInst || isCPUHalted()) {
       return;
     }
+
+    if (!initialProgramMemory.current) {
+      initialProgramMemory.current = currentMemory.clone();
+      initialProgramMemoryWasModified.current = manualMemoryModified;
+    }
+
+    const wasPaused = executionStatus === "paused";
     setHighlightInstructionRegister(false);
     const newRegisters = registers.clone();
     const newRtl: string[] = [...rtl];
@@ -145,47 +203,41 @@ function App() {
     setRegisters(newRegisters);
     setMemory(currentMemory);
     setRtl(newRtl);
-  }
 
-  function hasState(): boolean {
-    // Identifica se algum registrador tem valor
-    for (const register in registers.registers) {
-      if (registers.registers[register].value !== 0) return true;
+    if (newRegisters.registers["Halted"].value === 1) {
+      setExecutionStatus("halted");
+    } else if (wasPaused) {
+      setExecutionStatus("paused");
     }
-    return false;
   }
 
-  function stopExecution() {
-    setRunning(false);
-    currentRunning = false;
+  function requestPause() {
+    if (!currentRunning || currentPauseRequested) return;
+
+    currentPauseRequested = true;
+    setExecutionStatus("pausing");
   }
 
   async function runAll() {
-    if (isCPUHalted()) {
+    if (currentRunning || inMiddleInst || isCPUHalted()) {
       return;
     }
 
-    const newRegisters = new RegisterFile();
-    const newRtl: string[] = [];
-
-    // Confirma limpeza de estado
-    if (
-      hasState() &&
-      !window.confirm(
-        "Ao executar tudo, os registradores serão resetados. Deseja continuar?"
-      )
-    ) {
-      return;
+    if (!initialProgramMemory.current) {
+      initialProgramMemory.current = currentMemory.clone();
+      initialProgramMemoryWasModified.current = manualMemoryModified;
     }
 
+    const newRegisters = registers.clone();
+    const newRtl: string[] = [...rtl];
     setHighlightInstructionRegister(false);
 
-    // Ativa flag de executando
-    setRunning(true);
     currentRunning = true;
+    currentPauseRequested = false;
+    setExecutionStatus("running");
 
     try {
-      do {
+      while (currentRunning) {
         const instructionSteps = runInstructionSteps(
           newRegisters,
           currentMemory
@@ -193,7 +245,7 @@ function App() {
         let step = instructionSteps.next();
         let cycleStartTime = performance.now();
 
-        while (!step.done && currentRunning) {
+        while (!step.done) {
           newRtl.push(step.value.log);
 
           if (step.value.isClockCycle) {
@@ -208,18 +260,25 @@ function App() {
             await new Promise((resolve) =>
               setTimeout(resolve, Math.max(0, clockPeriod - elapsedTime))
             );
-
-            if (!currentRunning) {
-              break;
-            }
           }
 
           cycleStartTime = performance.now();
           step = instructionSteps.next();
         }
-      } while (newRegisters.registers["Halted"].value !== 1 && currentRunning);
+
+        if (newRegisters.registers["Halted"].value === 1) break;
+        if (currentPauseRequested) break;
+      }
     } finally {
-      stopExecution();
+      currentRunning = false;
+      if (newRegisters.registers["Halted"].value === 1) {
+        setExecutionStatus("halted");
+      } else if (currentPauseRequested) {
+        setExecutionStatus("paused");
+      } else {
+        setExecutionStatus("idle");
+      }
+      currentPauseRequested = false;
     }
   }
 
@@ -257,15 +316,29 @@ function App() {
     }
   }
 
-  function clear() {
+  const resetExecutionState = useCallback(() => {
+    phase = Phase.searchInstruction;
     cicle = 0;
-    memoryImageService.clearFileHandle();
     inMiddleInst = false;
-    setManualMemoryModified(false);
+    currentRunning = false;
+    currentPauseRequested = false;
+    memoryEditedWhilePaused.current = false;
+    setExecutionStatus("idle");
+    setHighlightInstructionRegister(false);
     setRegisters(new RegisterFile());
+    setRtl([]);
+  }, []);
+
+  function clear() {
+    if (currentRunning) return;
+
+    memoryImageService.clearFileHandle();
+    setManualMemoryModified(false);
     currentMemory.clear();
     setMemory(currentMemory);
-    setRtl([]);
+    initialProgramMemory.current = currentMemory.clone();
+    initialProgramMemoryWasModified.current = false;
+    resetExecutionState();
   }
 
   function getCurrentDateTime() {
@@ -313,11 +386,12 @@ function App() {
   }, [manualMemoryModified]);
 
   async function uploadMemory() {
+    if (currentRunning) return;
     if (!confirmMemoryReplacement()) return;
 
     try {
       const newMemory = await memoryImageService.upload();
-      if (newMemory) loadMemoryImage(newMemory);
+      if (newMemory && !currentRunning) loadMemoryImage(newMemory);
     } catch (error) {
       if (error instanceof InvalidMemoryImageError) {
         alert("O arquivo não contém uma imagem de memória válida.");
@@ -328,12 +402,28 @@ function App() {
     }
   }
 
-  const clearRegisters = useCallback(() => {
-    cicle = 0;
-    inMiddleInst = false;
-    setRegisters(new RegisterFile());
-    setRtl([]);
-  }, []);
+  function restartProgram() {
+    if (currentRunning) return;
+
+    if (!initialProgramMemory.current) {
+      initialProgramMemory.current = currentMemory.clone();
+      initialProgramMemoryWasModified.current = manualMemoryModified;
+    }
+
+    if (
+      memoryEditedWhilePaused.current &&
+      !window.confirm(
+        "Reiniciar o programa descartará as alterações de memória feitas durante a pausa. Deseja continuar?"
+      )
+    ) {
+      return;
+    }
+
+    currentMemory = initialProgramMemory.current.clone();
+    setMemory(currentMemory);
+    setManualMemoryModified(initialProgramMemoryWasModified.current);
+    resetExecutionState();
+  }
 
   async function openConnection() {
     if (port) {
@@ -460,17 +550,35 @@ function App() {
     setMemory(currentMemory);
   }, []);
 
+  function handleManualMemoryChange(memory: MemoryModel) {
+    setManualMemoryModified(true);
+
+    if (executionStatus === "paused") {
+      memoryEditedWhilePaused.current = true;
+    } else {
+      initialProgramMemory.current = memory.clone();
+      initialProgramMemoryWasModified.current = true;
+    }
+  }
+
   const loadMemoryImage = useCallback((newMemory: MemoryModel) => {
-    setMemoryChange(newMemory);
+    if (currentRunning) return;
+
+    const loadedMemory = newMemory.clone();
+    initialProgramMemory.current = loadedMemory.clone();
+    initialProgramMemoryWasModified.current = false;
+    setMemoryChange(loadedMemory);
     setManualMemoryModified(false);
-    clearRegisters();
-  }, [clearRegisters, setMemoryChange]);
+    resetExecutionState();
+  }, [resetExecutionState, setMemoryChange]);
 
   const pasteMemory = useCallback(async () => {
+    if (currentRunning) return;
     if (!confirmMemoryReplacement()) return;
 
     try {
-      loadMemoryImage(await memoryImageService.paste());
+      const newMemory = await memoryImageService.paste();
+      if (!currentRunning) loadMemoryImage(newMemory);
     } catch (error) {
       if (error instanceof InvalidMemoryImageError) {
         alert("A área de transferência não contém uma imagem de memória válida.");
@@ -534,14 +642,34 @@ function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [pasteMemory]);
 
-  const canStepInstruction = !inMiddleInst;
+  const canExecuteAll =
+    !executionIsActive && !inMiddleInst && executionStatus !== "halted";
+  const canStepInstruction =
+    !executionIsActive && !inMiddleInst && executionStatus !== "halted";
+  const canStepCycle =
+    !executionIsActive && executionStatus !== "halted";
+  const runAllTitle =
+    executionStatus === "paused"
+      ? inMiddleInst
+        ? "Conclua a instrução ciclo a ciclo para continuar"
+        : "Continuar"
+      : executionStatus === "halted"
+        ? "Reinicie o programa para executar novamente"
+        : inMiddleInst
+          ? "Conclua a instrução ciclo a ciclo antes de executar tudo"
+          : "Executar tudo";
 
   const toolbarActions = [
     {
       id: "memory-clear",
       align: "left" as const,
       element: (
-        <button className={toolbarStyles.button} onClick={clear} title="Limpar">
+        <button
+          className={toolbarStyles.button}
+          onClick={clear}
+          disabled={executionIsActive}
+          title="Limpar"
+        >
           <span className="material-symbols-outlined">delete</span>
         </button>
       ),
@@ -553,6 +681,7 @@ function App() {
         <button
           className={toolbarStyles.button}
           onClick={uploadMemory}
+          disabled={executionIsActive}
           title="Abrir arquivo de memória"
         >
           <span className="material-symbols-outlined">upload_file</span>
@@ -563,7 +692,12 @@ function App() {
       id: "memory-save",
       align: "left" as const,
       element: (
-        <button className={toolbarStyles.button} onClick={save} title="Salvar memória">
+        <button
+          className={toolbarStyles.button}
+          onClick={save}
+          disabled={executionIsActive}
+          title="Salvar memória"
+        >
           <span className="material-symbols-outlined">save</span>
         </button>
       ),
@@ -575,6 +709,7 @@ function App() {
         <button
           className={toolbarStyles.button}
           onClick={copyMemory}
+          disabled={executionIsActive}
           title="Copiar memória para a área de transferência"
           aria-label="Copiar memória para a área de transferência"
         >
@@ -583,57 +718,54 @@ function App() {
       ),
     },
     {
-      id: "simulation-reset",
+      id: "memory-execution-divider",
+      align: "left" as const,
+      element: <span className={toolbarStyles.groupDivider} aria-hidden="true" />,
+    },
+    {
+      id: "program-restart",
       align: "left" as const,
       element: (
         <button
           className={toolbarStyles.button}
-          onClick={clearRegisters}
-          title="Resetar registradores"
+          onClick={restartProgram}
+          disabled={executionIsActive}
+          title="Reiniciar programa"
+          aria-label="Reiniciar programa"
         >
           <span className="material-symbols-outlined">restart_alt</span>
         </button>
       ),
     },
     {
-      id: "simulation-clock",
-      align: "left" as const,
-      element: (
-        <div className={toolbarStyles.dropdown}>
-          <button className={toolbarStyles.button} title="Alterar clock">
-            <span className="material-symbols-outlined">schedule</span>
-          </button>
-
-          <div className={toolbarStyles.dropdownContent}>
-            {[32, 16, 8, 4, 2, 1, 0.5, 0.25].map(
-              (option) => (
-                <a
-                  key={option}
-                  className={option == clock ? toolbarStyles.selected : ""}
-                  onClick={() => {
-                    setClock(option);
-                    currentClock = option;
-                  }}
-                >
-                  {option >= 1000 ? (option / 1000).toLocaleString() : option}
-                  <span> </span>
-                  {option >= 1000 ? "KHz" : "Hz"}
-                </a>
-              )
-            )}
-          </div>
-        </div>
-      ),
-    },
-    {
       id: "memory-run-all",
       align: "left" as const,
-      element: running ? (
-        <button className={toolbarStyles.button} onClick={stopExecution} title="Parar">
-          <span className="material-symbols-outlined">stop</span>
+      element: executionIsActive ? (
+        <button
+          className={toolbarStyles.button}
+          onClick={requestPause}
+          disabled={executionStatus === "pausing"}
+          title={
+            executionStatus === "pausing"
+              ? "Pausando após a instrução atual"
+              : "Pausar após a instrução atual"
+          }
+          aria-label={
+            executionStatus === "pausing"
+              ? "Pausando após a instrução atual"
+              : "Pausar após a instrução atual"
+          }
+        >
+          <span className="material-symbols-outlined">pause</span>
         </button>
       ) : (
-        <button className={toolbarStyles.button} onClick={runAll} title="Executar tudo">
+        <button
+          className={toolbarStyles.button}
+          onClick={runAll}
+          disabled={!canExecuteAll}
+          title={runAllTitle}
+          aria-label={runAllTitle}
+        >
           <span className="material-symbols-outlined">play_arrow</span>
         </button>
       ),
@@ -650,7 +782,9 @@ function App() {
           title={
             canStepInstruction
               ? "Executar instrução por instrução"
-              : "Executar instrução por instrução indisponível"
+              : executionStatus === "halted"
+                ? "Reinicie o programa para executar novamente"
+                : "Conclua a instrução ciclo a ciclo antes de executar por instrução"
           }
         >
           <span className="material-symbols-outlined">step_over</span>
@@ -661,10 +795,70 @@ function App() {
       id: "memory-step-into",
       align: "left" as const,
       element: (
-        <button className={toolbarStyles.button} onClick={runCycleByCycle} title="Executar ciclo por ciclo">
+        <button
+          className={toolbarStyles.button}
+          onClick={runCycleByCycle}
+          disabled={!canStepCycle}
+          title={
+            canStepCycle
+              ? "Executar ciclo por ciclo"
+              : "Reinicie o programa para executar novamente"
+          }
+        >
           <span className="material-symbols-outlined">step_into</span>
         </button>
       ),
+    },
+    {
+      id: "simulation-clock",
+      align: "left" as const,
+      element: (
+        <div className={toolbarStyles.dropdown} ref={clockMenuRef}>
+          <button
+            className={toolbarStyles.button}
+            title="Alterar clock"
+            aria-haspopup="menu"
+            aria-expanded={clockMenuOpen}
+            aria-controls="clock-options"
+            onClick={() => setClockMenuOpen((open) => !open)}
+          >
+            <span className="material-symbols-outlined">schedule</span>
+          </button>
+
+          <div
+            id="clock-options"
+            className={`${toolbarStyles.dropdownContent} ${
+              clockMenuOpen ? toolbarStyles.dropdownContentOpen : ""
+            }`}
+            role="menu"
+          >
+            {[32, 16, 8, 4, 2, 1, 0.5, 0.25].map(
+              (option) => (
+                <button
+                  type="button"
+                  role="menuitem"
+                  key={option}
+                  className={option == clock ? toolbarStyles.selected : ""}
+                  onClick={() => {
+                    setClock(option);
+                    currentClock = option;
+                    setClockMenuOpen(false);
+                  }}
+                >
+                  {option >= 1000 ? (option / 1000).toLocaleString() : option}
+                  <span> </span>
+                  {option >= 1000 ? "KHz" : "Hz"}
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "app-controls-divider",
+      align: "right" as const,
+      element: <span className={toolbarStyles.groupDivider} aria-hidden="true" />,
     },
     {
       id: "theme-toggle",
@@ -717,7 +911,8 @@ function App() {
             memory={memory}
             setMemory={setMemoryChange}
             file={registers}
-            onManualMemoryChange={() => setManualMemoryModified(true)}
+            isInteractionDisabled={memoryEditingDisabled}
+            onManualMemoryChange={handleManualMemoryChange}
           />
         </section>
         <section>

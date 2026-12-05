@@ -7,13 +7,15 @@ interface MemoryProps {
   memory: MemoryModel;
   setMemory: (memory: MemoryModel) => void;
   file: RegisterFile;
-  onManualMemoryChange: () => void;
+  isInteractionDisabled: boolean;
+  onManualMemoryChange: (memory: MemoryModel) => void;
 }
 
 function Memory({
   memory,
   setMemory,
   file,
+  isInteractionDisabled,
   onManualMemoryChange,
 }: MemoryProps) {
   const [currentField, setCurrentField] = useState<number | undefined>(
@@ -25,6 +27,7 @@ function Memory({
       memory={memory}
       setMemory={setMemory}
       file={file}
+      isInteractionDisabled={isInteractionDisabled}
       setCurrentField={setCurrentField}
       onManualMemoryChange={onManualMemoryChange}
     />

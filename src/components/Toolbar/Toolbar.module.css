@@ -53,6 +53,16 @@
   justify-content: flex-end;
 }
 
+.groupDivider {
+  display: block;
+  box-sizing: border-box;
+  width: 1px;
+  flex: 0 0 auto;
+  height: 2rem;
+  margin: 0 8px;
+  border-left: 1px solid var(--line);
+}
+
 .leftActions,
 .rightActions {
   display: flex;
@@ -78,27 +88,47 @@
 .dropdownContent {
   display: none;
   position: absolute;
-  background-color: #f1f1f1;
+  background-color: var(--table-row-odd);
+  color: var(--text);
   min-width: 160px;
-  box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
   z-index: 1;
   cursor: pointer;
 }
 
-/* Links inside the dropdown */
-.dropdownContent a {
-  color: black;
+/* Options inside the dropdown */
+.dropdownContent button {
+  color: var(--text);
   padding: 8px;
-  text-decoration: none;
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Change color of dropdown options on hover */
+.dropdownContent button:hover,
+.dropdownContent button:focus-visible {
+  background-color: var(--button-hover);
+}
+
+.dropdownContentOpen {
   display: block;
 }
 
-/* Change color of dropdown links on hover */
-.dropdownContent a:hover {background-color: #ddd;}
+.dropdownContent button.selected {
+  background-color: var(--memory-current-row);
+  box-shadow: inset 0 0 0 2px rgba(224, 197, 92, 0.9);
+  font-weight: 700;
+}
 
-/* Show the dropdown menu on hover */
-.dropdown:hover .dropdownContent {display: block;}
-
-.selected {
-  background-color: lightgray;
+.dropdownContent button.selected::after {
+  content: "✓";
+  float: right;
+  margin-left: 1rem;
+  font-weight: 700;
 }

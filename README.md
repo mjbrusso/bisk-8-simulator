@@ -9,6 +9,7 @@ Simulador didático da arquitetura hipotética Bisk-8. Execute programas em ling
 
 - Edite os 256 bytes da memória em binário ou hexadecimal.
 - Execute um programa até `HLT`, uma instrução completa por vez ou ciclo por ciclo.
+- Pause a execução contínua ao final da instrução atual e continue do mesmo estado.
 - Observe os registradores, as flags e o log de transferências RTL.
 - Ajuste a velocidade do clock da simulação.
 - Copie, cole, importe e salve imagens da memória em JSON.
@@ -80,7 +81,7 @@ Para executar:
 2. Selecione **Executar tudo**, **Executar instrução por instrução** ou **Executar ciclo por ciclo** na barra de ferramentas.
 3. Acompanhe o `PC`, o `ACC`, os demais registradores, as flags e o log RTL. O programa começa no endereço `00` e deve terminar com `HLT`.
 
-Use **Resetar registradores** para reiniciar o estado da CPU sem apagar a memória. **Limpar** apaga a memória. O controle de clock oferece velocidades de 0,25 Hz a 4,1 KHz.
+**Executar tudo** parte do estado atual. **Pausar** conclui a instrução atual antes de suspender; **Continuar** retoma do estado preservado. **Reiniciar programa** restaura memória e CPU ao estado anterior à primeira execução; se a memória foi editada durante a pausa, a ação pede confirmação. **Limpar** apaga a memória. O clock inicia em 4 Hz e oferece velocidades de 0,25 Hz a 4,1 KHz.
 
 ## Imagens de memória
 

@@ -14,14 +14,16 @@ interface MemoryTableProps {
   memory: Memory;
   setMemory: (memory: Memory) => void;
   file: RegisterFile;
+  isInteractionDisabled: boolean;
   setCurrentField: React.Dispatch<React.SetStateAction<number | undefined>>;
-  onManualMemoryChange: () => void;
+  onManualMemoryChange: (memory: Memory) => void;
 }
 
 function MemoryTable({
   memory,
   setMemory,
   file,
+  isInteractionDisabled,
   setCurrentField,
   onManualMemoryChange,
 }: MemoryTableProps) {
@@ -42,6 +44,8 @@ function MemoryTable({
 
   // Trata mudanças na tabela de memória
   function onDataTableChange(column: Column, address: number, value: string) {
+    if (isInteractionDisabled) return;
+
     const maxValue = MEMORY_WORD_MASK;
     switch (column) {
       case Column.binary:
@@ -56,9 +60,7 @@ function MemoryTable({
 
     const newValue =
       column === Column.binary ? parseInt(value, 2) : parseInt(value, 16);
-    if (memory.data[address] !== newValue) {
-      onManualMemoryChange();
-    }
+    const changed = memory.data[address] !== newValue;
 
     memory.data = memory.data.map((memoryValue, index) => {
       return index === address
@@ -67,6 +69,7 @@ function MemoryTable({
     });
 
     setMemory(memory);
+    if (changed) onManualMemoryChange(memory);
 
     // Atualiza campo atual
     setCurrentField(
@@ -155,9 +158,15 @@ function MemoryTable({
   }, [file]);
 
   const openRowMenu = (index: number, origin: HTMLButtonElement) => {
+    if (isInteractionDisabled) return;
+
     menuOriginRef.current = origin;
     setOpenMenuIndex(index);
   };
+
+  useEffect(() => {
+    if (isInteractionDisabled) setOpenMenuIndex(null);
+  }, [isInteractionDisabled]);
 
   const closeMenu = (restoreFocus = false) => {
     setOpenMenuIndex(null);
@@ -325,6 +334,7 @@ function MemoryTable({
                     aria-label={`Ações da linha ${index.toString(16).padStart(2, "0").toUpperCase()}`}
                     aria-haspopup="menu"
                     aria-expanded={openMenuIndex === index}
+                    disabled={isInteractionDisabled}
                     onClick={(event) => openRowMenu(index, event.currentTarget)}
                   >
                     <span className={styles.ms} aria-hidden="true">menu</span>
@@ -336,6 +346,7 @@ function MemoryTable({
                 <td>
                   <input
                     type="text"
+                    disabled={isInteractionDisabled}
                     value={drafts[`${index}:binary`] ?? (row & MEMORY_WORD_MASK).toString(2).padStart(MEMORY_WORD_BITS, "0")}
                     onChange={(e) => handleChange(e, Column.binary, index)}
                     onBlur={() => {
@@ -348,6 +359,7 @@ function MemoryTable({
                 <td>
                   <input
                     type="text"
+                    disabled={isInteractionDisabled}
                     value={drafts[`${index}:hexa`] ?? (row & MEMORY_WORD_MASK).toString(16).padStart(MEMORY_WORD_BITS / 4, "0").toUpperCase()}
                     onChange={(e) => handleChange(e, Column.hexa, index)}
                     onBlur={() => {
@@ -370,7 +382,7 @@ function MemoryTable({
           style={{ top: menuPosition.top, left: menuPosition.left }}
           onKeyDown={handleMenuKeyDown}
         >
-          <button type="button" role="menuitem" data-action="reset" onClick={() => {
+          <button type="button" role="menuitem" data-action="reset" disabled={isInteractionDisabled} onClick={() => {
             writeWord(openMenuIndex, 0);
             closeMenu();
           }}>
@@ -390,8 +402,8 @@ function MemoryTable({
               type="button"
               role="menuitem"
               data-action="freeze"
-              disabled={openMenuIndex < freezeCapacity.firstEnabledIndex}
-              aria-disabled={openMenuIndex < freezeCapacity.firstEnabledIndex}
+              disabled={isInteractionDisabled || openMenuIndex < freezeCapacity.firstEnabledIndex}
+              aria-disabled={isInteractionDisabled || openMenuIndex < freezeCapacity.firstEnabledIndex}
               title={openMenuIndex < freezeCapacity.firstEnabledIndex
                 ? `Disponível apenas nas últimas ${freezeCapacity.maxFrozen} linhas`
                 : undefined}
